@@ -33,7 +33,7 @@ class ExpoFileHandleMock {
         }
     }
 
-    readBytes(length) {
+    readBytesSync(length) {
         const entry = _memFs.get(this.path);
         if (!entry) throw new Error('File not open');
         const available = Math.max(0, entry.data.length - this.offset);
@@ -43,7 +43,7 @@ class ExpoFileHandleMock {
         return chunk;
     }
 
-    writeBytes(bytes) {
+    writeBytesSync(bytes) {
         const entry = _memFs.get(this.path);
         if (!entry) throw new Error('File not open');
 
@@ -86,7 +86,7 @@ export class File {
         return _memFs.get(this.uri).data;
     }
 
-    write(content) {
+    writeSync(content) {
         if (content instanceof Uint8Array) {
             _memFs.set(this.uri, { isDir: false, data: new Uint8Array(content.buffer, content.byteOffset, content.byteLength) });
         } else {
@@ -94,6 +94,35 @@ export class File {
             const encoder = new TextEncoder();
             _memFs.set(this.uri, { isDir: false, data: encoder.encode(content) });
         }
+    }
+
+    async write(content) {
+        this.writeSync(content);
+    }
+
+    async copy(destination, options = {}) {
+        const destinationUri = destination.uri;
+        if (_memFs.has(destinationUri) && !options.overwrite) {
+            throw new Error(`Destination already exists: ${destinationUri}`);
+        }
+        const entry = _memFs.get(this.uri);
+        if (!entry) throw new Error(`File not found: ${this.uri}`);
+        _memFs.set(destinationUri, {
+            isDir: entry.isDir,
+            data: entry.data && new Uint8Array(entry.data)
+        });
+    }
+
+    async move(destination, options = {}) {
+        const destinationUri = destination.uri;
+        if (_memFs.has(destinationUri) && !options.overwrite) {
+            throw new Error(`Destination already exists: ${destinationUri}`);
+        }
+        const entry = _memFs.get(this.uri);
+        if (!entry) throw new Error(`File not found: ${this.uri}`);
+        _memFs.set(destinationUri, entry);
+        _memFs.delete(this.uri);
+        this.uri = destinationUri;
     }
 
     create() {

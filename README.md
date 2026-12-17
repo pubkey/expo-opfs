@@ -49,9 +49,7 @@ async function writeData() {
 
 This polyfill fully implements the `FileSystemSyncAccessHandle` interface, bringing high-performance fully synchronous `read()`, `write()`, `getSize()`, `truncate()`, and `flush()` methods to React Native.
 
-This is powered by Expo SDK 55's modern `FileSystem` native C++ JSI bindings, making it possible to run complex WebAssembly (WASM) applications like SQLite natively on the device using standard OPFS adapter libraries.
-
-```TODO Update expo sdk to version 55 to remove this note```
+This requires Expo SDK 58 or later. Expo's synchronous `FileHandle` APIs back the OPFS access handle, and native file copy/move operations avoid materializing whole files in JavaScript when preserving or committing writable data. This makes it possible to run WebAssembly (WASM) applications like SQLite natively on the device using standard OPFS adapter libraries.
 
 ---
 
