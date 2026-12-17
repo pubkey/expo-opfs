@@ -92,7 +92,7 @@ export class FileSystemFileHandle extends FileSystemHandle {
                     if (length === 0) return new ArrayBuffer(0);
                     const handle = node.open();
                     handle.offset = startOffset;
-                    const data = handle.readBytes(length);
+                    const data = handle.readBytesSync(length);
                     handle.close();
                     return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
                 },
@@ -100,7 +100,7 @@ export class FileSystemFileHandle extends FileSystemHandle {
                     if (length === 0) return '';
                     const handle = node.open();
                     handle.offset = startOffset;
-                    const data = handle.readBytes(length);
+                    const data = handle.readBytesSync(length);
                     handle.close();
                     return new TextDecoder().decode(data);
                 },
@@ -127,7 +127,7 @@ export class FileSystemFileHandle extends FileSystemHandle {
                                 try {
                                     while (bytesRead < length) {
                                         const chunkLength = Math.min(CHUNK_SIZE, length - bytesRead);
-                                        const data = handle.readBytes(chunkLength);
+                                        const data = handle.readBytesSync(chunkLength);
                                         controller.enqueue(data);
                                         bytesRead += chunkLength;
 
@@ -222,7 +222,7 @@ export class FileSystemSyncAccessHandle {
             return 0;
         }
 
-        const readData: Uint8Array = this.fileHandle.readBytes(actualBytesToRead);
+        const readData: Uint8Array = this.fileHandle.readBytesSync(actualBytesToRead);
 
         view.set(readData);
         this._cursor += readData.length;
@@ -246,7 +246,7 @@ export class FileSystemSyncAccessHandle {
                 const targetOffset = this._cursor;
 
                 this.fileHandle.offset = currentSize;
-                this.fileHandle.writeBytes(padding);
+                this.fileHandle.writeBytesSync(padding);
                 this.fileHandle.offset = targetOffset;
                 this._cachedSize = targetOffset;
             }
@@ -258,7 +258,7 @@ export class FileSystemSyncAccessHandle {
             (buffer as ArrayBufferView).byteLength || (buffer as ArrayBuffer).byteLength
         );
 
-        this.fileHandle.writeBytes(view);
+        this.fileHandle.writeBytesSync(view);
         this._cursor += view.length;
         if (this._cursor > this._cachedSize) {
             this._cachedSize = this._cursor;
@@ -288,13 +288,13 @@ export class FileSystemSyncAccessHandle {
             // Fallback rewrite approach if native JSI size assignment is readonly
             const currentOffset = this._cursor;
             this.fileHandle.offset = 0;
-            const fullData = this.fileHandle.readBytes(currentSize);
+            const fullData = this.fileHandle.readBytesSync(currentSize);
 
             const resized = new Uint8Array(newSize);
             resized.set(fullData.subarray(0, Math.min(newSize, fullData.length)));
 
             this.fileHandle.close();
-            this.fileNode.write(resized);
+            this.fileNode.writeSync(resized);
             this.fileHandle = this.fileNode.open();
             this.fileHandle.offset = Math.min(currentOffset, newSize);
         }
@@ -306,7 +306,7 @@ export class FileSystemSyncAccessHandle {
 
     flush(): void {
         if (this.isClosed) throw new DOMException('An attempt was made to use an object that is not, or is no longer, usable', 'InvalidStateError');
-        // Synchronous operations physically write to device natively in Expo SDK 55
+        // Synchronous operations physically write to device natively in Expo SDK 58
     }
 
     close(): void {
@@ -350,23 +350,19 @@ export class FileSystemWritableFileStream {
         this.onClose = onClose;
     }
 
-    private lazyInit() {
+    private async lazyInit() {
         if (!this.fileHandle) {
             if (this.swapNode.exists) {
                 this.swapNode.delete();
             }
-            this.swapNode.create();
 
             if (this.keepExistingData && this.fileNode.exists) {
-                // Copy existing data into the swap file if we are keeping it
-                const existingHandle = this.fileNode.open();
+                await this.fileNode.copy(this.swapNode);
                 const swapHandle = this.swapNode.open();
-                this._cachedSize = existingHandle.size ?? 0;
-                const data = existingHandle.readBytes(this._cachedSize);
-                swapHandle.writeBytes(data);
-                existingHandle.close();
+                this._cachedSize = swapHandle.size ?? 0;
                 swapHandle.close();
             } else {
+                this.swapNode.create();
                 this._cachedSize = 0;
             }
 
@@ -453,9 +449,9 @@ export class FileSystemWritableFileStream {
             throw new TypeError('Invalid data type');
         }
 
-        this.lazyInit();
+        await this.lazyInit();
         this.fileHandle.offset = this.cursor;
-        this.fileHandle.writeBytes(bytes);
+        this.fileHandle.writeBytesSync(bytes);
         this.cursor += bytes.length;
         if (this.cursor > this._cachedSize) {
             this._cachedSize = this.cursor;
@@ -472,7 +468,7 @@ export class FileSystemWritableFileStream {
         if (this.isErrored) throw this._errorReason ?? new TypeError('Stream is errored');
         if (this.isClosed) throw new TypeError('Stream is closed');
         if (size < 0) throw new DOMException('IndexSizeError', 'IndexSizeError');
-        this.lazyInit();
+        await this.lazyInit();
 
         const currentSize = this._cachedSize;
         if (size === currentSize) return;
@@ -486,12 +482,12 @@ export class FileSystemWritableFileStream {
         if (this.fileHandle.size !== size) {
             const currentOffset = this.fileHandle.offset;
             this.fileHandle.offset = 0;
-            const fullData = this.fileHandle.readBytes(currentSize);
+            const fullData = this.fileHandle.readBytesSync(currentSize);
             const resized = new Uint8Array(size);
             resized.set(fullData.subarray(0, Math.min(size, fullData.length)));
 
             this.fileHandle.close();
-            this.swapNode.write(resized);
+            await this.swapNode.write(resized);
             this.fileHandle = this.swapNode.open();
             this.fileHandle.offset = Math.min(currentOffset, size);
         }
@@ -522,23 +518,7 @@ export class FileSystemWritableFileStream {
                 if (this.fileHandle) {
                     this.fileHandle.close();
 
-                    // Atomic commit: move swap file over the original file
-                    if (this.fileNode.exists) {
-                        this.fileNode.delete();
-                    }
-
-                    // Workaround for expo-file-system lack of synchronous move:
-                    // Read swap file completely and write to the target natively
-                    const swapHandle = this.swapNode.open();
-                    const finalData = swapHandle.readBytes(this._cachedSize);
-                    swapHandle.close();
-
-                    this.fileNode.create();
-                    const finalHandle = this.fileNode.open();
-                    finalHandle.writeBytes(finalData);
-                    finalHandle.close();
-
-                    this.swapNode.delete();
+                    await this.swapNode.move(this.fileNode, { overwrite: true });
                 } else {
                     // Zero-byte file that was created and immediately closed
                     if (!this.fileNode.exists) {

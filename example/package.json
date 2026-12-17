@@ -10,18 +10,17 @@
   },
   "dependencies": {
     "chai": "6.2.2",
-    "expo": "54.0.0",
-    "expo-file-system": "19.0.21",
+    "expo": "~58.1.4",
+    "expo-file-system": "~58.0.18",
     "expo-opfs": "file:..",
-    "expo-status-bar": "3.0.9",
+    "expo-status-bar": "~58.0.6",
     "mocha": "11.7.5",
-    "react": "19.1.0",
-    "react-native": "0.81.5"
+    "react": "19.3.0",
+    "react-native": "0.88.2"
   },
   "devDependencies": {
-    "@types/react": "18.3.12",
-    "@types/react-native": "0.72.8",
-    "typescript": "5.9.2"
+    "@types/react": "19.3.4",
+    "typescript": "5.9.3"
   },
   "private": true
 }
